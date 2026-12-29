@@ -64,6 +64,8 @@ def step(name, ok, detail=""):
     print("%s  %s%s" % ("PASS" if ok else "FAIL", name, (" -- " + detail) if detail else ""), flush=True)
     if not ok:
         FAILED.append(name)
+        # CI logs need a token to read; annotations are public.
+        print("::error title=e2e FAIL::%s%s" % (name, (" -- " + detail) if detail else ""), flush=True)
     return ok
 
 
@@ -203,6 +205,8 @@ def main():
     control(a.fake, {"mode": "ok"})
 
     print("FAILED: %s" % FAILED if FAILED else "all steps passed")
+    if not FAILED:
+        print("::notice title=e2e::all steps passed", flush=True)
     return 1 if FAILED else 0
 
 

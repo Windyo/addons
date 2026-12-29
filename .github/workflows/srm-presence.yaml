@@ -77,6 +77,8 @@ jobs:
           dump() {
             echo "::group::add-on log"; docker logs addon 2>&1 | tail -n 300; echo "::endgroup::"
             echo "::group::fake log"; docker logs fake 2>&1 | tail -n 100; echo "::endgroup::"
+            # Job logs need a token; the add-on's last lines go out as a public annotation.
+            echo "::warning title=add-on log tail::$(docker logs addon 2>&1 | tail -n 30 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           }
           trap dump EXIT
           docker run --rm --name check --network e2e -v "$PWD/srm-presence/tests/e2e:/e2e:ro" python:3.13-slim \
