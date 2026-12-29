@@ -1,0 +1,86 @@
+name: srm-presence
+
+# Check only: the Supervisor builds this add-on on the device, so nothing is pushed to GHCR.
+on:
+  push:
+    paths:
+      - "srm-presence/**"
+      - ".github/workflows/srm-presence.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rights guard (host network + NET_RAW + MQTT service, nothing else)
+        run: |
+          c=srm-presence/config.yaml
+          yq -e '.host_network == true' $c
+          yq -e '(.privileged | length) == 1 and .privileged[0] == "NET_RAW"' $c
+          yq -e '(.services | length) == 1 and .services[0] == "mqtt:need"' $c
+          for k in full_access apparmor ports image homeassistant_api hassio_api map devices docker_api host_pid host_dbus uart usb gpio kernel_modules auth_api ingress ingress_port; do
+            yq -e "has(\"$k\") | not" $c || { echo "::error::config.yaml must not have '$k'"; exit 1; }
+          done
+          yq -e '.options.username == "" and .options.password == ""' $c
+          yq -e '.schema.username == "password" and .schema.password == "password"' $c
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Unit tests
+        run: |
+          pip install -r srm-presence/requirements-dev.txt
+          pytest srm-presence/tests -q --ignore=srm-presence/tests/e2e
+
+      - name: Build image (same Dockerfile the Supervisor builds)
+        run: |
+          docker build --build-arg BUILD_VERSION="$(yq -r .version srm-presence/config.yaml)" -t srm-presence:test srm-presence
+          echo "::notice title=Image size::$(docker image inspect -f '{{.Size}}' srm-presence:test | numfmt --to=iec)"
+
+      - name: Image has arping, ping and ip
+        run: |
+          docker run --rm --entrypoint sh srm-presence:test -c 'command -v arping ping ip && arping -V 2>&1 | head -1'
+
+      # End to end on the runner: mosquitto, a fake SRM + fake Supervisor, the add-on image.
+      - name: Runs end to end
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/data" "$RUNNER_TEMP/mosq"
+          printf 'listener 1883\nallow_anonymous true\n' > "$RUNNER_TEMP/mosq/mosquitto.conf"
+          PAHO="$(grep -i '^paho-mqtt' srm-presence/rootfs/app/requirements.txt | head -n1)"
+          echo "paho pin: $PAHO"
+          cat > "$RUNNER_TEMP/data/options.json" <<'JSON'
+          {"host": "fake", "port": 8000, "https": false, "verify_ssl": false,
+           "username": "e2e-user", "password": "e2e-pass", "poll_interval": 5,
+           "away_after": 30, "blind_after": 15, "probe": false,
+           "devices": [{"id": "phone", "name": "Phone", "mac": "aa:bb:cc:00:11:22"}],
+           "expose_all_clients": false, "log_level": "debug"}
+          JSON
+          docker network create e2e
+          docker run -d --name mosquitto --network e2e --network-alias mosquitto \
+            -v "$RUNNER_TEMP/mosq/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" eclipse-mosquitto:2.0.20
+          docker run -d --name fake --network e2e --network-alias fake \
+            -v "$PWD/srm-presence/tests/e2e:/e2e:ro" python:3.13-slim python -u /e2e/fake_srm.py
+          sleep 5
+          docker run -d --name addon --network e2e \
+            -v "$RUNNER_TEMP/data:/data" \
+            -e SUPERVISOR_TOKEN=e2e-token -e SRM_PRESENCE_SUPERVISOR_URL=http://fake:8099 \
+            srm-presence:test
+          dump() {
+            echo "::group::add-on log"; docker logs addon 2>&1 | tail -n 300; echo "::endgroup::"
+            echo "::group::fake log"; docker logs fake 2>&1 | tail -n 100; echo "::endgroup::"
+          }
+          trap dump EXIT
+          docker run --rm --name check --network e2e -v "$PWD/srm-presence/tests/e2e:/e2e:ro" python:3.13-slim \
+            sh -c "pip install -q --no-cache-dir '$PAHO' && python -u /e2e/check_e2e.py --broker mosquitto --fake http://fake:8099"
+          docker stop addon
+          docker run --rm --network e2e -v "$PWD/srm-presence/tests/e2e:/e2e:ro" python:3.13-slim \
+            sh -c "pip install -q --no-cache-dir '$PAHO' && python -u /e2e/check_e2e.py --final --broker mosquitto"

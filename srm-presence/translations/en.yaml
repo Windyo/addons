@@ -1,0 +1,46 @@
+---
+configuration:
+  host:
+    name: Router host
+    description: LAN IP address (or name) of the Synology router.
+  port:
+    name: Router port
+    description: 8001 for HTTPS (recommended), 8000 for plain HTTP.
+  https:
+    name: Use HTTPS
+    description: >-
+      Recommended. The SRM API sends the password in the query string, so plain HTTP puts it on the LAN in clear.
+  verify_ssl:
+    name: Verify the certificate
+    description: Off by default because the router uses a self-signed certificate.
+  username:
+    name: Router username
+    description: Dedicated SRM admin-group account. Use !secret srm_presence_username
+  password:
+    name: Router password
+    description: Password of that account. Use !secret srm_presence_password
+  poll_interval:
+    name: Poll interval (s)
+    description: Seconds between two router queries (5 to 300).
+  away_after:
+    name: Away after (s)
+    description: >-
+      A device not seen for this long is rechecked (probe and a fresh router query). It becomes not_home only if both fail.
+  blind_after:
+    name: Blind after (s)
+    description: >-
+      If the router can't be read for this long, every tracker becomes unavailable (never not_home).
+  probe:
+    name: ARP/ICMP probe
+    description: Recheck the last known IP directly (ARP and ping) before declaring a device away.
+  devices:
+    name: Devices
+    description: "Devices to track: id (entity becomes device_tracker.srm_<id>), name, MAC."
+  expose_all_clients:
+    name: Expose all clients
+    description: >-
+      Also create a disabled-by-default tracker for every client with a globally administered MAC.
+      Random (locally administered) MACs are only tracked when listed.
+  log_level:
+    name: Log level
+    description: debug adds per-poll details. Credentials are never logged.

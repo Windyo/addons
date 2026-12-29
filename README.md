@@ -9,3 +9,4 @@
 | [GPU Probe](gpu-probe/) | Throw-away test: can an add-on with no kernel rights use the GPU another add-on loaded? nvidia-smi + a small CUDA job. amd64. |
 | [GPU Diagnostic](gpu-diag/) | Throw-away test: why does llama.cpp fault the GPU? VRAM test, llama.cpp kernel tests (sm_61), cuBLAS stress, stops at the first failure. amd64. |
 | [CESU Declare](cesu-declare/) | Monthly CESU (URSSAF) declaration via Playwright. v0.1 is a dry-run explorer: fills the form, captures it, never submits. amd64. |
+| [SRM Presence](srm-presence/) | Router presence via the Synology SRM web API: MQTT device trackers, blind router = unavailable (never not_home), ARP/ICMP recheck before away. amd64. |

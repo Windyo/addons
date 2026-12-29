@@ -1,0 +1,2 @@
+-r rootfs/app/requirements.txt
+pytest==9.2.0

@@ -1,0 +1,53 @@
+---
+name: SRM Presence
+version: 0.1.0
+slug: srm_presence
+description: >-
+  Router presence for Home Assistant via the Synology SRM web API: MQTT device trackers,
+  and a router that can't be read means unavailable, never not_home.
+url: https://github.com/windyo/addons/tree/master/srm-presence
+arch:
+  - amd64
+# No `image:` on purpose: the Supervisor builds this add-on locally from the Dockerfile.
+startup: application
+boot: auto
+# ARP/ICMP recheck of the last IP the router reported, on the LAN itself.
+host_network: true
+# arping/ping need raw sockets; the Supervisor can drop NET_RAW unless it is requested.
+privileged:
+  - NET_RAW
+# Broker address and credentials come from the Supervisor (Mosquitto + MQTT integration).
+services:
+  - mqtt:need
+options:
+  host: ""
+  port: 8001
+  https: true
+  verify_ssl: false
+  username: ""
+  password: ""
+  poll_interval: 15
+  away_after: 300
+  blind_after: 60
+  probe: true
+  devices: []
+  expose_all_clients: false
+  log_level: info
+schema:
+  host: str
+  port: port
+  https: bool
+  verify_ssl: bool
+  # username uses the password type on purpose: masked in the UI.
+  username: password
+  password: password
+  poll_interval: int(5,300)
+  away_after: int(30,3600)
+  blind_after: int(15,600)
+  probe: bool
+  devices:
+    - id: match(^[a-z0-9_]{1,40}$)
+      name: str
+      mac: match(^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$)
+  expose_all_clients: bool
+  log_level: list(info|debug)
