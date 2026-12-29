@@ -77,7 +77,9 @@ jobs:
           dump() {
             echo "::group::add-on log"; docker logs addon 2>&1 | tail -n 300; echo "::endgroup::"
             echo "::group::fake log"; docker logs fake 2>&1 | tail -n 100; echo "::endgroup::"
-            # Job logs need a token; the add-on's last lines go out as a public annotation.
+            # Job logs need a token; the add-on's last lines go out as a PUBLIC annotation. Acceptable only
+            # because everything in this job is synthetic (fake router, placeholder MACs/IPs, test creds).
+            # Never point this job at real data or add another public channel.
             echo "::warning title=add-on log tail::$(docker logs addon 2>&1 | tail -n 30 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           }
           trap dump EXIT

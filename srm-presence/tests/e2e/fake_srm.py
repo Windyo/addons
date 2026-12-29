@@ -57,7 +57,11 @@ class SrmHandler(Base):
             self.close_connection = True
             return
         if mode == "hang":
+            # A hung router never answers: sleep, then drop the connection without handling the request,
+            # so a login the add-on already gave up on is not counted later.
             time.sleep(30)
+            self.close_connection = True
+            return
         if url.path == "/webapi/auth.cgi" and q.get("method") == "Login":
             self.login(q, mode)
         elif url.path == "/webapi/entry.cgi" and q.get("method") == "get":
