@@ -1,6 +1,6 @@
 ---
 name: SRM Presence
-version: 0.1.0
+version: 0.2.0
 slug: srm_presence
 description: >-
   Router presence for Home Assistant via the Synology SRM web API: MQTT device trackers,
@@ -30,8 +30,6 @@ options:
   away_after: 300
   blind_after: 60
   probe: true
-  devices: []
-  expose_all_clients: false
   log_level: info
 schema:
   host: str
@@ -45,9 +43,4 @@ schema:
   away_after: int(30,3600)
   blind_after: int(15,600)
   probe: bool
-  devices:
-    - id: match(^[a-z0-9_]{1,40}$)
-      name: str
-      mac: match(^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$)
-  expose_all_clients: bool
   log_level: list(info|debug)

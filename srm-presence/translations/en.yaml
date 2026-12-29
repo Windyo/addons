@@ -33,14 +33,6 @@ configuration:
   probe:
     name: ARP/ICMP probe
     description: Recheck the last known IP directly (ARP and ping) before declaring a device away.
-  devices:
-    name: Devices
-    description: "Devices to track: id (entity becomes device_tracker.srm_<id>), name, MAC."
-  expose_all_clients:
-    name: Expose all clients
-    description: >-
-      Also create a disabled-by-default tracker for every client with a globally administered MAC.
-      Random (locally administered) MACs are only tracked when listed.
   log_level:
     name: Log level
     description: debug adds per-poll details. Credentials are never logged.

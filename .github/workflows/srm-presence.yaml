@@ -57,12 +57,19 @@ jobs:
           printf 'listener 1883\nallow_anonymous true\n' > "$RUNNER_TEMP/mosq/mosquitto.conf"
           PAHO="$(grep -i '^paho-mqtt' srm-presence/rootfs/app/requirements.txt | head -n1)"
           echo "paho pin: $PAHO"
+          # Options still carry the 0.1.0 keys, and /data/state.json is a 0.1.0 (v1) file: this is the
+          # upgrade path (ids kept, leftover options tolerated). All values are synthetic.
           cat > "$RUNNER_TEMP/data/options.json" <<'JSON'
           {"host": "fake", "port": 8000, "https": false, "verify_ssl": false,
            "username": "e2e-user", "password": "e2e-pass", "poll_interval": 5,
            "away_after": 30, "blind_after": 15, "probe": false,
-           "devices": [{"id": "phone", "name": "Phone", "mac": "aa:bb:cc:00:11:22"}],
+           "devices": [{"id": "phone", "name": "Phone", "mac": "02:00:00:00:00:01"}],
            "expose_all_clients": false, "log_level": "debug"}
+          JSON
+          cat > "$RUNNER_TEMP/data/state.json" <<JSON
+          {"router_misses": 0, "devices": {"phone": {"name": "Phone", "mac": "02:00:00:00:00:01",
+           "extra": false, "state": "home", "last_seen": $(date +%s), "last_ip": "10.99.0.5",
+           "seen_by": "router", "router_misses": 0, "attrs": {}}}}
           JSON
           docker network create e2e
           docker run -d --name mosquitto --network e2e --network-alias mosquitto \
@@ -83,6 +90,19 @@ jobs:
             echo "::warning title=add-on log tail::$(docker logs addon 2>&1 | tail -n 30 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           }
           trap dump EXIT
+          # Upgrade from 0.1.0: leftover options are ignored with a log line, not a crash.
+          # (log captured first: grep -q closing the pipe early would trip pipefail)
+          seen=no
+          for _ in $(seq 1 30); do
+            logs="$(docker logs addon 2>&1)"
+            if grep -q 'no longer used' <<<"$logs"; then seen=yes; break; fi
+            sleep 2
+          done
+          if [ "$seen" != yes ]; then
+            echo "::error title=e2e FAIL::add-on log has no 'no longer used' line for the leftover devices/expose_all_clients options"
+            exit 1
+          fi
+          [ "$(docker inspect -f '{{.State.Running}}' addon)" = true ] || { echo "::error title=e2e FAIL::add-on is not running after the upgrade start"; exit 1; }
           docker run --rm --name check --network e2e -v "$PWD/srm-presence/tests/e2e:/e2e:ro" python:3.13-slim \
             sh -c "pip install -q --no-cache-dir '$PAHO' && python -u /e2e/check_e2e.py --broker mosquitto --fake http://fake:8099"
           docker stop addon

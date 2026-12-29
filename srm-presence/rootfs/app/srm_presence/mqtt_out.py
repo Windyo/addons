@@ -1,9 +1,10 @@
-"""MQTT topics, payload builders and a thin paho publisher. Everything is retained, QoS 1."""
+"""MQTT topics, payload builders and a thin paho publisher. QoS 1; retained except identity events."""
 import json
-from datetime import datetime, timezone
 from typing import Any
 
 import paho.mqtt.client as mqtt
+
+from .logic import iso
 
 BASE = "srm_presence"
 STATUS_TOPIC = f"{BASE}/status"
@@ -11,36 +12,34 @@ SOURCE_TOPIC = f"{BASE}/source"
 DIAG_TOPIC = f"{BASE}/diag"
 DISCOVERY_PREFIX = "homeassistant"
 BRIDGE_ID = "srm_presence_bridge"
+EVENT_TOPIC = f"{BASE}/identity"
+EVENT_TYPES = ("identity_followed", "possible_same_device")
 
 
-def tracker_topic(dev_id: str, leaf: str) -> str:
-    return f"{BASE}/tracker/{dev_id}/{leaf}"
+def tracker_topic(key: str, leaf: str) -> str:
+    return f"{BASE}/tracker/{key}/{leaf}"
 
 
-def tracker_config_topic(dev_id: str) -> str:
-    return f"{DISCOVERY_PREFIX}/device_tracker/srm_presence_{dev_id}/config"
+def tracker_config_topic(key: str) -> str:
+    return f"{DISCOVERY_PREFIX}/device_tracker/srm_presence_{key}/config"
 
 
-def iso(epoch: float | None) -> str | None:
-    if epoch is None:
-        return None
-    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat(timespec="seconds")
-
-
-def attributes_payload(dev: Any) -> str:
-    """dev is a logic.Device. Never contains latitude/longitude/gps_accuracy (they would set a GPS position)."""
-    attrs = dev.attrs
+def attributes_payload(trk: Any) -> str:
+    """trk is a logic.Tracker. Never contains latitude/longitude/gps_accuracy (they would set a GPS position)."""
+    attrs = trk.attrs
     return json.dumps({
-        "mac": dev.mac,
-        "ip": dev.last_ip,
+        "mac": trk.mac,
+        "ip": trk.last_ip,
         "hostname": attrs.get("hostname"),
+        "router_name": trk.router_name,
+        "mac_history": [h["mac"] for h in trk.mac_history],
         "connection": attrs.get("connection"),
         "band": attrs.get("band"),
         "mesh_node_id": attrs.get("mesh_node_id"),
         "is_wireless": attrs.get("is_wireless"),
-        "last_seen": iso(dev.last_seen),
-        "seen_by": dev.seen_by,
-        "router_misses": dev.router_misses,
+        "last_seen": iso(trk.last_seen),
+        "seen_by": trk.seen_by,
+        "router_misses": trk.router_misses,
     })
 
 
@@ -48,26 +47,27 @@ def diag_payload(diag: dict[str, Any]) -> str:
     return json.dumps({**diag, "last_poll": iso(diag["last_poll"])})
 
 
-def tracker_config(dev_id: str, name: str, version: str, extra: bool) -> str:
+def tracker_config(trk: Any, version: str) -> str:
+    """Discovery for one tracker. Entity id and unique_id are fixed at creation; the device name follows the router."""
     config: dict[str, Any] = {
         "name": None,
-        "unique_id": f"srm_presence_{dev_id}",
-        "default_entity_id": f"device_tracker.srm_{dev_id}",
-        "state_topic": tracker_topic(dev_id, "state"),
-        "json_attributes_topic": tracker_topic(dev_id, "attributes"),
+        "unique_id": trk.unique_id,
+        "default_entity_id": trk.entity_id,
+        "state_topic": tracker_topic(trk.key, "state"),
+        "json_attributes_topic": tracker_topic(trk.key, "attributes"),
         "source_type": "router",
         "availability": [{"topic": STATUS_TOPIC}, {"topic": SOURCE_TOPIC}],
         "availability_mode": "all",
         "device": {
-            "identifiers": [f"srm_presence_{dev_id}"],
-            "name": name,
+            "identifiers": [trk.unique_id],
+            "name": trk.display_name,
             "manufacturer": "Synology SRM",
             "model": "Router client",
             "via_device": BRIDGE_ID,
         },
         "origin": {"name": "srm-presence", "sw": version},
     }
-    if extra:
+    if not trk.migrated:
         config["enabled_by_default"] = False
     return json.dumps(config)
 
@@ -105,6 +105,21 @@ def diag_configs(version: str) -> dict[str, str]:
     return dict(entities)
 
 
+def event_config(version: str) -> tuple[str, str]:
+    """Discovery topic and payload of the identity event entity (bridge device, bridge availability)."""
+    config = {
+        "name": "Identity",
+        "unique_id": "srm_presence_identity",
+        "default_entity_id": "event.srm_presence_identity",
+        "event_types": list(EVENT_TYPES),
+        "state_topic": EVENT_TOPIC,
+        "availability_topic": STATUS_TOPIC,
+        "device": {"identifiers": [BRIDGE_ID], "name": "SRM Presence", "manufacturer": "Windyo/addons"},
+        "origin": {"name": "srm-presence", "sw": version},
+    }
+    return f"{DISCOVERY_PREFIX}/event/srm_presence_identity/config", json.dumps(config)
+
+
 class Publisher:
     """paho 2.x client with LWT. `generation` increases on every (re)connect so the caller can republish."""
 
@@ -130,8 +145,8 @@ class Publisher:
         self._client.connect_async(self._host, self._port, keepalive=60)
         self._client.loop_start()
 
-    def publish(self, topic: str, payload: str) -> None:
-        self._client.publish(topic, payload, qos=1, retain=True)
+    def publish(self, topic: str, payload: str, retain: bool = True) -> None:
+        self._client.publish(topic, payload, qos=1, retain=retain)
 
     def close(self) -> None:
         """Publish offline (clean shutdown does not trigger the LWT), flush, disconnect."""

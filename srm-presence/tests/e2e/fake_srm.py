@@ -12,20 +12,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 USER, PASSWORD, TOKEN = "e2e-user", "e2e-pass", "e2e-token"
-MAC = "aa:bb:cc:00:11:22"
+MAC = "02:00:00:00:00:01"
 
 LOCK = threading.Lock()
 STATE = {"online": True, "mode": "ok", "err105_pending": False}
+# None = the single default client (MAC above, toggled by {"online": ...}); a list (set by
+# {"clients": [...]}) replaces it and is served as is, missing fields filled with defaults.
+CLIENTS = None
 STATS = {"logins": 0, "login_failures": 0, "device_calls": 0}
 SIDS = set()
 
 
-def device(online):
-    return {
-        "mac": MAC, "ip_addr": "10.99.0.5", "hostname": "Phone", "is_online": online,
+def device(online, mac=MAC, ip_addr="10.99.0.5", hostname="Phone", **extra):
+    rec = {
+        "mac": mac, "ip_addr": ip_addr, "hostname": hostname, "is_online": online,
         "is_wireless": True, "connection": "wifi", "band": "5G-1", "signal_strength": 62,
         "mesh_node_id": 0, "dev_type": "others",
     }
+    rec.update(extra)
+    return rec
 
 
 class Base(BaseHTTPRequestHandler):
@@ -97,10 +102,12 @@ class SrmHandler(Base):
                 valid = False
                 code = 105
             online = STATE["online"]
+            clients = None if CLIENTS is None else [dict(c) for c in CLIENTS]
         if not valid:
             self.send_json({"success": False, "error": {"code": code}})
         else:
-            self.send_json({"success": True, "data": {"devices": [device(online)]}})
+            self.send_json({"success": True, "data": {
+                "devices": [device(online)] if clients is None else clients}})
 
 
 class CtrlHandler(Base):
@@ -120,6 +127,7 @@ class CtrlHandler(Base):
             self.send_json({"error": "not found"}, 404)
 
     def do_POST(self):
+        global CLIENTS
         if urlparse(self.path).path != "/_control":
             self.send_json({"error": "not found"}, 404)
             return
@@ -131,6 +139,16 @@ class CtrlHandler(Base):
         with LOCK:
             if "online" in data:
                 STATE["online"] = bool(data["online"])
+            if "clients" in data:
+                lst = data["clients"]
+                if not isinstance(lst, list) or not all(isinstance(c, dict) and "mac" in c for c in lst):
+                    self.send_json({"error": "clients must be a list of {mac, ...}"}, 400)
+                    return
+                CLIENTS = [
+                    device(bool(c.get("is_online", True)), **{
+                        "ip_addr": "10.99.0.%d" % (10 + i), "hostname": "",
+                        **{k: v for k, v in c.items() if k != "is_online"}})
+                    for i, c in enumerate(lst)]
             mode = data.get("mode")
             if mode == "err105_once":
                 STATE["err105_pending"] = True
@@ -139,7 +157,7 @@ class CtrlHandler(Base):
             elif mode is not None:
                 self.send_json({"error": "unknown mode"}, 400)
                 return
-            snap = dict(STATE)
+            snap = dict(STATE, clients=len(CLIENTS) if CLIENTS is not None else None)
         self.send_json(snap)
 
 

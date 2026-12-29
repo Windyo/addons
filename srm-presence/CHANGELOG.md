@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0
+
+- Every client the router reports online gets a tracker (any MAC type), disabled by default. The `devices` and
+  `expose_all_clients` options are gone (ignored with an info line if left in the saved options). Nothing is deleted
+  automatically.
+- Entity ids `device_tracker.srm_<router name>` (`srm_<mac12>` for unnamed clients, last 4 hex digits appended on a
+  clash), fixed at creation. 0.1.0 trackers keep their ids and registry entries.
+- A device that changes MAC but announces the same unique name is followed onto its tracker (three conditions, a
+  pending window of `away_after`). New event entity `event.srm_presence_identity` (`identity_followed`,
+  `possible_same_device`), not retained.
+- Rechecks scale: at most 8 concurrent probes, at most 16 per poll, the rest deferred to the next poll.
+- State file version 2; a 0.1.0 state file is migrated.
+
 ## 0.1.0
 
 - First release. Polls the Synology SRM web API (`SYNO.Core.Network.NSM.Device`) and publishes MQTT device

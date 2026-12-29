@@ -1,22 +1,16 @@
 """Add-on options: loading and validation (the Supervisor validates too; this is the second line)."""
 import json
-import re
+import logging
 from dataclasses import dataclass
 from typing import Any
 
-ID_RE = re.compile(r"^[a-z0-9_]{1,40}$")
-MAC_RE = re.compile(r"^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$")
+log = logging.getLogger("srm_presence")
+
+REMOVED_OPTIONS = ("devices", "expose_all_clients")
 
 
 class ConfigError(Exception):
     pass
-
-
-@dataclass(frozen=True)
-class DeviceOption:
-    id: str
-    name: str
-    mac: str
 
 
 @dataclass(frozen=True)
@@ -31,8 +25,6 @@ class Options:
     away_after: int = 300
     blind_after: int = 60
     probe: bool = True
-    devices: tuple[DeviceOption, ...] = ()
-    expose_all_clients: bool = False
     log_level: str = "info"
 
 
@@ -52,27 +44,6 @@ def _int_range(raw: dict[str, Any], key: str, low: int, high: int) -> int:
     return value
 
 
-def _parse_devices(raw_devices: Any) -> tuple[DeviceOption, ...]:
-    if not isinstance(raw_devices, list):
-        raise ConfigError("option 'devices' must be a list")
-    devices: list[DeviceOption] = []
-    for index, item in enumerate(raw_devices):
-        if not isinstance(item, dict):
-            raise ConfigError(f"devices[{index}] must be a mapping")
-        dev_id = _get(item, "id", str)
-        name = _get(item, "name", str)
-        mac = _get(item, "mac", str)
-        if not ID_RE.match(dev_id):
-            raise ConfigError(f"devices[{index}].id must match {ID_RE.pattern}")
-        if not MAC_RE.match(mac):
-            raise ConfigError(f"devices[{index}].mac must look like XX:XX:XX:XX:XX:XX")
-        devices.append(DeviceOption(dev_id, name, mac.lower()))
-    for label, values in (("id", [d.id for d in devices]), ("mac", [d.mac for d in devices])):
-        if len(set(values)) != len(values):
-            raise ConfigError(f"device {label} values must be unique")
-    return tuple(devices)
-
-
 def parse(raw: Any) -> Options:
     if not isinstance(raw, dict):
         raise ConfigError("options must be a JSON object")
@@ -87,6 +58,9 @@ def parse(raw: Any) -> Options:
     log_level = _get(raw, "log_level", str)
     if log_level not in ("info", "debug"):
         raise ConfigError("option 'log_level' must be info or debug")
+    for key in REMOVED_OPTIONS:
+        if key in raw:
+            log.info("option '%s' is no longer used; remove it from the add-on options", key)
     credentials = {key: _get(raw, key, str) for key in ("username", "password")}
     for key, value in credentials.items():
         if not value:
@@ -102,8 +76,6 @@ def parse(raw: Any) -> Options:
         away_after=away,
         blind_after=blind,
         probe=_get(raw, "probe", bool),
-        devices=_parse_devices(raw.get("devices", [])),
-        expose_all_clients=_get(raw, "expose_all_clients", bool),
         log_level=log_level,
     )
 

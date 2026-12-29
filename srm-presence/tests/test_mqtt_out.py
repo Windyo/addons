@@ -3,20 +3,22 @@ from types import SimpleNamespace
 from unittest import mock
 
 from srm_presence import mqtt_out
-from srm_presence.logic import Device
+from srm_presence.logic import Tracker
 
 
-def device(**kw):
-    base = dict(id="s22", name="S22", mac="02:00:00:00:00:08", state="home", last_seen=1767000000.0,
-                last_ip="192.0.2.56", seen_by="router", router_misses=2,
-                attrs={"hostname": "s22", "band": "5G", "is_wireless": True})
-    return Device(**{**base, **kw})
+def tracker(**kw):
+    base = dict(key="020000000008", object_id="srm_phone", mac="02:00:00:00:00:08", router_name="Phone",
+                state="home", last_seen=1767000000.0, last_ip="192.0.2.56", seen_by="router", router_misses=2,
+                attrs={"hostname": "Phone", "band": "5G", "is_wireless": True})
+    return Tracker(**{**base, **kw})
 
 
 def test_attributes_payload():
-    data = json.loads(mqtt_out.attributes_payload(device()))
+    trk = tracker(mac_history=[{"mac": "02:00:00:00:00:07", "until": "2025-12-01T00:00:00+00:00"}])
+    data = json.loads(mqtt_out.attributes_payload(trk))
     assert data == {
-        "mac": "02:00:00:00:00:08", "ip": "192.0.2.56", "hostname": "s22", "connection": None, "band": "5G",
+        "mac": "02:00:00:00:00:08", "ip": "192.0.2.56", "hostname": "Phone", "router_name": "Phone",
+        "mac_history": ["02:00:00:00:00:07"], "connection": None, "band": "5G",
         "mesh_node_id": None, "is_wireless": True,
         "last_seen": "2025-12-29T09:20:00+00:00", "seen_by": "router", "router_misses": 2,
     }
@@ -24,23 +26,43 @@ def test_attributes_payload():
 
 
 def test_attributes_with_nothing_known():
-    data = json.loads(mqtt_out.attributes_payload(device(last_seen=None, seen_by=None, attrs={})))
-    assert data["last_seen"] is None
+    data = json.loads(mqtt_out.attributes_payload(tracker(last_seen=None, seen_by=None, attrs={}, router_name=None)))
+    assert data["last_seen"] is None and data["router_name"] is None and data["mac_history"] == []
 
 
 def test_tracker_config():
-    cfg = json.loads(mqtt_out.tracker_config("s22", "S22", "1.0.0", False))
-    assert cfg["name"] is None and cfg["unique_id"] == "srm_presence_s22"
-    assert cfg["default_entity_id"] == "device_tracker.srm_s22"
-    assert cfg["state_topic"] == "srm_presence/tracker/s22/state"
-    assert cfg["json_attributes_topic"] == "srm_presence/tracker/s22/attributes"
+    cfg = json.loads(mqtt_out.tracker_config(tracker(), "1.0.0"))
+    assert cfg["name"] is None and cfg["unique_id"] == "srm_presence_020000000008"
+    assert cfg["default_entity_id"] == "device_tracker.srm_phone"
+    assert cfg["state_topic"] == "srm_presence/tracker/020000000008/state"
+    assert cfg["json_attributes_topic"] == "srm_presence/tracker/020000000008/attributes"
     assert cfg["source_type"] == "router" and cfg["availability_mode"] == "all"
     assert cfg["availability"] == [{"topic": "srm_presence/status"}, {"topic": "srm_presence/source"}]
-    assert cfg["device"]["via_device"] == "srm_presence_bridge"
+    assert cfg["device"] == {"identifiers": ["srm_presence_020000000008"], "name": "Phone",
+                             "manufacturer": "Synology SRM", "model": "Router client", "via_device": "srm_presence_bridge"}
     assert cfg["origin"] == {"name": "srm-presence", "sw": "1.0.0"}
-    assert "enabled_by_default" not in cfg
-    assert json.loads(mqtt_out.tracker_config("mac_a", "x", "d", True))["enabled_by_default"] is False
-    assert mqtt_out.tracker_config_topic("s22") == "homeassistant/device_tracker/srm_presence_s22/config"
+    assert cfg["enabled_by_default"] is False
+    assert mqtt_out.tracker_config_topic("020000000008") == "homeassistant/device_tracker/srm_presence_020000000008/config"
+
+
+def test_migrated_tracker_is_not_disabled_by_default():
+    cfg = json.loads(mqtt_out.tracker_config(tracker(key="phone", migrated=True), "1.0.0"))
+    assert "enabled_by_default" not in cfg and cfg["unique_id"] == "srm_presence_phone"
+
+
+def test_device_name_falls_back_to_mac():
+    cfg = json.loads(mqtt_out.tracker_config(tracker(router_name=None), "1.0.0"))
+    assert cfg["device"]["name"] == "02:00:00:00:00:08"
+
+
+def test_event_config():
+    topic, payload = mqtt_out.event_config("1.0.0")
+    cfg = json.loads(payload)
+    assert topic == "homeassistant/event/srm_presence_identity/config"
+    assert cfg["unique_id"] == "srm_presence_identity" and cfg["default_entity_id"] == "event.srm_presence_identity"
+    assert cfg["name"] == "Identity" and cfg["event_types"] == ["identity_followed", "possible_same_device"]
+    assert cfg["state_topic"] == "srm_presence/identity" and cfg["availability_topic"] == "srm_presence/status"
+    assert cfg["device"]["identifiers"] == ["srm_presence_bridge"]
 
 
 def test_diag_configs():
@@ -79,6 +101,8 @@ def test_publisher_lwt_online_and_clean_close():
         client.loop_start.assert_called_once()
         pub.publish("t", "v")
         client.publish.assert_called_with("t", "v", qos=1, retain=True)
+        pub.publish("e", "v", retain=False)
+        client.publish.assert_called_with("e", "v", qos=1, retain=False)
         assert pub.generation == 0
         pub._on_connect(client, None, None, SimpleNamespace(is_failure=False), None)
         client.publish.assert_called_with("srm_presence/status", "online", qos=1, retain=True)

@@ -1,4 +1,5 @@
 import json
+import logging
 
 import pytest
 
@@ -7,8 +8,7 @@ from srm_presence.config import ConfigError, load, parse
 BASE = {
     "host": "192.0.2.1", "port": 8001, "https": True, "verify_ssl": False, "username": "u", "password": "p",
     "poll_interval": 15, "away_after": 300, "blind_after": 60, "probe": True,
-    "devices": [{"id": "s22", "name": "S22", "mac": "02:00:00:00:00:08"}],
-    "expose_all_clients": False, "log_level": "info",
+    "log_level": "info",
 }
 
 
@@ -16,29 +16,28 @@ def with_(**changes):
     return {**BASE, **changes}
 
 
-def test_valid_options_normalise_mac():
+def test_valid_options():
     opts = parse(BASE)
-    assert opts.devices[0].mac == "02:00:00:00:00:08"
     assert opts.poll_interval == 15 and opts.https is True
+    assert not hasattr(opts, "devices") and not hasattr(opts, "expose_all_clients")
 
 
-def test_devices_default_to_empty():
-    raw = dict(BASE)
-    del raw["devices"]
-    assert parse(raw).devices == ()
+def test_leftover_options_are_logged_once_and_ignored(caplog):
+    caplog.set_level(logging.INFO, logger="srm_presence")
+    opts = parse(with_(devices=[{"id": "x", "name": "n", "mac": "bad"}], expose_all_clients=True))
+    assert opts.host == "192.0.2.1"
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == [
+        "option 'devices' is no longer used; remove it from the add-on options",
+        "option 'expose_all_clients' is no longer used; remove it from the add-on options",
+    ]
 
 
 @pytest.mark.parametrize("changes", [
     {"host": " "}, {"host": 5}, {"port": 0}, {"port": True}, {"https": "yes"},
     {"poll_interval": 4}, {"poll_interval": 301}, {"away_after": 29}, {"blind_after": 14},
     {"poll_interval": 60, "blind_after": 60}, {"blind_after": 300, "away_after": 300},
-    {"log_level": "trace"}, {"probe": 1}, {"expose_all_clients": None},
-    {"devices": "x"}, {"devices": [{"id": "Bad Id", "name": "n", "mac": "02:00:00:00:00:08"}]},
-    {"devices": [{"id": "a", "name": "n", "mac": "02:00:00:00:00"}]},
-    {"devices": [{"id": "a", "name": "n", "mac": "02:00:00:00:00:08"},
-                 {"id": "a", "name": "m", "mac": "02:00:00:00:00:09"}]},
-    {"devices": [{"id": "a", "name": "n", "mac": "02:00:00:00:00:08"},
-                 {"id": "b", "name": "m", "mac": "02:00:00:00:00:08"}]},
+    {"log_level": "trace"}, {"probe": 1},
 ])
 def test_invalid_options(changes):
     with pytest.raises(ConfigError):
