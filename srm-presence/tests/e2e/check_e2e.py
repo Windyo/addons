@@ -173,8 +173,14 @@ def main():
          and bus.get(status_topic) == "online")
     step("hang: tracker never not_home", all(p != "not_home" for _, p in bus.history(state_topic, t0)))
 
-    # (6) one invalid session: exactly one more login
-    before = stats(a.fake)["logins"]
+    # (6) one invalid session: exactly one more login. First let the add-on finish recovering from the
+    # hang (its re-login can land well after the source is back): logins unchanged for 4 polls.
+    before, still_since, end = stats(a.fake)["logins"], time.monotonic(), time.monotonic() + 90
+    while time.monotonic() < end and time.monotonic() - still_since < POLL * 4:
+        time.sleep(1)
+        now_logins = stats(a.fake)["logins"]
+        if now_logins != before:
+            before, still_since = now_logins, time.monotonic()
     control(a.fake, {"mode": "err105_once"})
     time.sleep(POLL * 4 + 2)
     after = stats(a.fake)["logins"]
