@@ -23,12 +23,14 @@ jobs:
           c=srm-presence/config.yaml
           yq -e '.host_network == true' $c
           yq -e '(.privileged | length) == 1 and .privileged[0] == "NET_RAW"' $c
-          yq -e '(.services | length) == 1 and .services[0] == "mqtt:need"' $c
+          yq -e '(.services | length) == 1 and .services[0] == "mqtt:want"' $c
           for k in full_access apparmor ports image homeassistant_api hassio_api map devices docker_api host_pid host_dbus uart usb gpio kernel_modules auth_api ingress ingress_port; do
             yq -e "has(\"$k\") | not" $c || { echo "::error::config.yaml must not have '$k'"; exit 1; }
           done
           yq -e '.options.username == "" and .options.password == ""' $c
           yq -e '.schema.username == "password" and .schema.password == "password"' $c
+          yq -e '.options.mqtt_username == "" and .options.mqtt_password == ""' $c
+          yq -e '.schema.mqtt_username == "password" and .schema.mqtt_password == "password"' $c
 
       - uses: actions/setup-python@v5
         with:
@@ -54,7 +56,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/data" "$RUNNER_TEMP/mosq"
-          printf 'listener 1883\nallow_anonymous true\n' > "$RUNNER_TEMP/mosq/mosquitto.conf"
+          # 1883 needs a login (the add-on, with the login from its options); 1884 is anonymous for the checker.
+          printf 'per_listener_settings true\nlistener 1883\nallow_anonymous false\npassword_file /mosquitto/config/passwd\nlistener 1884\nallow_anonymous true\n' \
+            > "$RUNNER_TEMP/mosq/mosquitto.conf"
+          docker run --rm -v "$RUNNER_TEMP/mosq:/m" eclipse-mosquitto:2.0.20 \
+            sh -c 'mosquitto_passwd -b -c /m/passwd e2e-mqtt e2e-mqtt-pass && chmod 0644 /m/passwd'
           PAHO="$(grep -i '^paho-mqtt' srm-presence/rootfs/app/requirements.txt | head -n1)"
           echo "paho pin: $PAHO"
           # Options still carry the 0.1.0 keys, and /data/state.json is a 0.1.0 (v1) file: this is the
@@ -64,7 +70,8 @@ jobs:
            "username": "e2e-user", "password": "e2e-pass", "poll_interval": 5,
            "away_after": 30, "blind_after": 15, "probe": false,
            "devices": [{"id": "phone", "name": "Phone", "mac": "02:00:00:00:00:01"}],
-           "expose_all_clients": false, "log_level": "debug"}
+           "expose_all_clients": false, "log_level": "debug",
+           "mqtt_host": "mosquitto", "mqtt_port": 1883, "mqtt_username": "e2e-mqtt", "mqtt_password": "e2e-mqtt-pass"}
           JSON
           cat > "$RUNNER_TEMP/data/state.json" <<JSON
           {"router_misses": 0, "devices": {"phone": {"name": "Phone", "mac": "02:00:00:00:00:01",
@@ -73,7 +80,7 @@ jobs:
           JSON
           docker network create e2e
           docker run -d --name mosquitto --network e2e --network-alias mosquitto \
-            -v "$RUNNER_TEMP/mosq/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" eclipse-mosquitto:2.0.20
+            -v "$RUNNER_TEMP/mosq:/mosquitto/config:ro" eclipse-mosquitto:2.0.20
           docker run -d --name fake --network e2e --network-alias fake \
             -v "$PWD/srm-presence/tests/e2e:/e2e:ro" python:3.13-slim python -u /e2e/fake_srm.py
           sleep 5
@@ -104,7 +111,7 @@ jobs:
           fi
           [ "$(docker inspect -f '{{.State.Running}}' addon)" = true ] || { echo "::error title=e2e FAIL::add-on is not running after the upgrade start"; exit 1; }
           docker run --rm --name check --network e2e -v "$PWD/srm-presence/tests/e2e:/e2e:ro" python:3.13-slim \
-            sh -c "pip install -q --no-cache-dir '$PAHO' && python -u /e2e/check_e2e.py --broker mosquitto --fake http://fake:8099"
+            sh -c "pip install -q --no-cache-dir '$PAHO' && python -u /e2e/check_e2e.py --broker mosquitto --port 1884 --fake http://fake:8099"
           docker stop addon
           docker run --rm --network e2e -v "$PWD/srm-presence/tests/e2e:/e2e:ro" python:3.13-slim \
-            sh -c "pip install -q --no-cache-dir '$PAHO' && python -u /e2e/check_e2e.py --final --broker mosquitto"
+            sh -c "pip install -q --no-cache-dir '$PAHO' && python -u /e2e/check_e2e.py --final --broker mosquitto --port 1884"

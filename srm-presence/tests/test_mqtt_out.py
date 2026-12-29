@@ -109,7 +109,29 @@ def test_publisher_lwt_online_and_clean_close():
         assert pub.generation == 1
         pub._on_connect(client, None, None, SimpleNamespace(is_failure=True), None)
         assert pub.generation == 1
+        assert client.on_connect_fail == pub._on_connect_fail
         pub.close()
         client.publish.assert_called_with("srm_presence/status", "offline", qos=1, retain=True)
         client.disconnect.assert_called_once()
         client.loop_stop.assert_called_once()
+
+
+class _Refused:
+    is_failure = True
+
+    def __str__(self):
+        return "Not authorized"
+
+
+def test_publisher_logs_refused_and_failed_connections(caplog):
+    caplog.set_level("INFO", logger="srm_presence")
+    with mock.patch.object(mqtt_out.mqtt, "Client") as client_cls:
+        pub = mqtt_out.Publisher("broker", 1883, "u", "p", False)
+        pub._on_connect(client_cls.return_value, None, None, _Refused(), None)
+        pub._on_connect_fail(client_cls.return_value, None)
+        pub._on_connect(client_cls.return_value, None, None, SimpleNamespace(is_failure=False), None)
+    assert [r.getMessage() for r in caplog.records] == [
+        "MQTT broker refused the connection: Not authorized",
+        "MQTT broker broker:1883 unreachable, retrying",
+        "MQTT connected",
+    ]

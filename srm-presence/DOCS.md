@@ -89,7 +89,8 @@ and `reason` is `name_not_unique` or `old_mac_online`.
 
 1. **Router (SRM).** Create a dedicated account in the administrators group. Use HTTPS (default port 8001): the API
    sends the password in the query string, so plain HTTP (8000) exposes it on the LAN.
-2. **Home Assistant secrets.** In `secrets.yaml` add the keys `srm_presence_username` and `srm_presence_password`.
+2. **Home Assistant secrets.** In `secrets.yaml` add the keys `srm_presence_username` and `srm_presence_password`,
+   and `srm_presence_mqtt_username` and `srm_presence_mqtt_password` for the MQTT login (step 4).
    Credentials go in `secrets.yaml` and are referenced with `!secret` in the options. The add-on has no other
    credential input (no env file, no config file, no plain-text fallback).
 3. **Add-on options** (YAML mode):
@@ -106,10 +107,16 @@ and `reason` is `name_not_unique` or `old_mac_online`.
    blind_after: 60
    probe: true
    log_level: info
+   mqtt_host: core-mosquitto
+   mqtt_port: 1883
+   mqtt_username: "!secret srm_presence_mqtt_username"
+   mqtt_password: "!secret srm_presence_mqtt_password"
    ```
 
-4. **MQTT.** The Mosquitto broker add-on and the MQTT integration must be installed; the broker settings come from the
-   Supervisor.
+4. **MQTT.** The Mosquitto broker add-on and the MQTT integration must be installed. Add a login for the add-on in
+   Mosquitto's `logins` option and put it in `mqtt_username`/`mqtt_password`. With both empty, the add-on asks the
+   Supervisor for the broker and the login Mosquitto registers there; the log says which one it uses, and why the
+   Supervisor refused if it did.
 5. **Enable the trackers you need** in HA's entity list (all start disabled).
 
 ### Upgrading from 0.1.0
@@ -137,6 +144,8 @@ query serves the whole batch.
 | `blind_after` | 60 s | 15 to 600. Router unreadable this long: trackers unavailable. |
 | `probe` | true | ARP/ICMP recheck. Needs the NET_RAW right and the host network. |
 | `log_level` | `info` | `info` or `debug`. Credentials are never logged. |
+| `mqtt_host`, `mqtt_port` | `core-mosquitto`, 1883 | Broker, used with the login below. |
+| `mqtt_username`, `mqtt_password` | empty | `!secret` references to a Mosquitto login. Both empty: broker and login from the Supervisor. |
 
 ## Limits
 

@@ -36,3 +36,17 @@ configuration:
   log_level:
     name: Log level
     description: debug adds per-poll details. Credentials are never logged.
+  mqtt_host:
+    name: MQTT broker host
+    description: core-mosquitto for the Mosquitto add-on. Used with the MQTT login below.
+  mqtt_port:
+    name: MQTT broker port
+    description: 1883 for the Mosquitto add-on.
+  mqtt_username:
+    name: MQTT username
+    description: >-
+      A login from the Mosquitto add-on's logins. Use !secret srm_presence_mqtt_username. Empty (with the password
+      empty too) asks the Supervisor for the broker and its login instead.
+  mqtt_password:
+    name: MQTT password
+    description: Password of that login. Use !secret srm_presence_mqtt_password

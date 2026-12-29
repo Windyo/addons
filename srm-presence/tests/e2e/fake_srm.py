@@ -120,9 +120,8 @@ class CtrlHandler(Base):
             if self.headers.get("Authorization") != "Bearer " + TOKEN:
                 self.send_json({"result": "error", "message": "Unauthorized"}, 401)
                 return
-            self.send_json({"result": "ok", "data": {
-                "host": "mosquitto", "port": 1883, "ssl": False,
-                "username": "", "password": "", "protocol": "3.1.1"}})
+            # The add-on has a login in its options and must not depend on the Supervisor's MQTT service.
+            self.send_json({"result": "error", "message": "Service not enabled"}, 400)
         else:
             self.send_json({"error": "not found"}, 404)
 

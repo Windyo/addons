@@ -2,6 +2,10 @@
 
 ## 0.2.1
 
+- MQTT login options `mqtt_host` (default `core-mosquitto`), `mqtt_port` (1883), `mqtt_username` and `mqtt_password`
+  (`!secret` references, masked). With both login options empty the add-on still asks the Supervisor; the service is
+  now `mqtt:want` instead of `mqtt:need`.
+- A refused or failed broker connection is logged (it was silent), and so is the first successful one.
 - The MQTT service request logs the Supervisor's HTTP status and message (it only said `HTTPError`), and
   a missing `SUPERVISOR_TOKEN` is logged once at start.
 

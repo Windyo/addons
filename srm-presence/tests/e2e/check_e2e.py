@@ -18,6 +18,7 @@ import urllib.request
 import paho.mqtt.client as mqtt
 
 POLL, AWAY_AFTER, BLIND_AFTER = 5, 30, 15
+PORT = 1883  # --port
 EVENT_TOPIC = "srm_presence/identity"
 FAILED = []
 
@@ -33,7 +34,7 @@ class Bus:
             self.c = mqtt.Client(client_id="e2e-check")
         self.c.on_connect = lambda c, *a: (c.subscribe("srm_presence/#"), c.subscribe("homeassistant/#"))
         self.c.on_message = self.on_message
-        self.c.connect(broker, 1883, 30)
+        self.c.connect(broker, PORT, 30)
         self.c.loop_start()
 
     def on_message(self, _c, _u, msg):
@@ -124,7 +125,7 @@ def fresh_gets(broker, topic, wait=3):
         c = mqtt.Client(client_id="e2e-fresh-%d" % time.monotonic_ns())
     c.on_connect = lambda cl, *a: cl.subscribe(topic, qos=1)
     c.on_message = lambda cl, u, m: got.append(m.payload.decode("utf-8", "replace"))
-    c.connect(broker, 1883, 30)
+    c.connect(broker, PORT, 30)
     c.loop_start()
     time.sleep(wait)
     c.loop_stop()
@@ -166,9 +167,12 @@ def final(bus):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--broker", default="mosquitto")
+    ap.add_argument("--port", type=int, default=1883)
     ap.add_argument("--fake", default="http://fake:8099")
     ap.add_argument("--final", action="store_true")
     a = ap.parse_args()
+    global PORT
+    PORT = a.port
     bus = Bus(a.broker)
     time.sleep(2)
     if a.final:

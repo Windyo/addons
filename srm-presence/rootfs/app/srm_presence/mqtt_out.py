@@ -1,10 +1,13 @@
 """MQTT topics, payload builders and a thin paho publisher. QoS 1; retained except identity events."""
 import json
+import logging
 from typing import Any
 
 import paho.mqtt.client as mqtt
 
 from .logic import iso
+
+log = logging.getLogger("srm_presence")
 
 BASE = "srm_presence"
 STATUS_TOPIC = f"{BASE}/status"
@@ -132,14 +135,20 @@ class Publisher:
             self._client.tls_set()
         self._client.will_set(STATUS_TOPIC, "offline", qos=1, retain=True)
         self._client.on_connect = self._on_connect
+        self._client.on_connect_fail = self._on_connect_fail
         self._client.reconnect_delay_set(min_delay=1, max_delay=60)
         self._host, self._port = host, port
 
     def _on_connect(self, client: mqtt.Client, _userdata: Any, _flags: Any, reason_code: Any, _props: Any) -> None:
         if reason_code.is_failure:
+            log.warning("MQTT broker refused the connection: %s", reason_code)
             return
+        log.info("MQTT connected")
         client.publish(STATUS_TOPIC, "online", qos=1, retain=True)
         self.generation += 1
+
+    def _on_connect_fail(self, _client: mqtt.Client, _userdata: Any) -> None:
+        log.warning("MQTT broker %s:%d unreachable, retrying", self._host, self._port)
 
     def start(self) -> None:
         self._client.connect_async(self._host, self._port, keepalive=60)

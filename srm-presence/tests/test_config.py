@@ -8,7 +8,7 @@ from srm_presence.config import ConfigError, load, parse
 BASE = {
     "host": "192.0.2.1", "port": 8001, "https": True, "verify_ssl": False, "username": "u", "password": "p",
     "poll_interval": 15, "away_after": 300, "blind_after": 60, "probe": True,
-    "log_level": "info",
+    "log_level": "info", "mqtt_host": "core-mosquitto", "mqtt_port": 1883, "mqtt_username": "", "mqtt_password": "",
 }
 
 
@@ -38,6 +38,7 @@ def test_leftover_options_are_logged_once_and_ignored(caplog):
     {"poll_interval": 4}, {"poll_interval": 301}, {"away_after": 29}, {"blind_after": 14},
     {"poll_interval": 60, "blind_after": 60}, {"blind_after": 300, "away_after": 300},
     {"log_level": "trace"}, {"probe": 1},
+    {"mqtt_host": " "}, {"mqtt_port": 0}, {"mqtt_username": None},
 ])
 def test_invalid_options(changes):
     with pytest.raises(ConfigError):
@@ -70,3 +71,18 @@ def test_load_errors_do_not_echo_content(tmp_path):
 def test_empty_credentials_point_at_secret(key):
     with pytest.raises(ConfigError, match=f"!secret srm_presence_{key}"):
         parse(with_(**{key: ""}))
+
+
+def test_mqtt_login_defaults_to_the_supervisor_and_reads_the_options():
+    opts = parse(BASE)
+    assert (opts.mqtt_host, opts.mqtt_port, opts.mqtt_username, opts.mqtt_password) == ("core-mosquitto", 1883, "", "")
+    opts = parse(with_(mqtt_username="mu", mqtt_password="mp"))
+    assert (opts.mqtt_username, opts.mqtt_password) == ("mu", "mp")
+
+
+@pytest.mark.parametrize("set_key,empty_key", [
+    ("mqtt_username", "mqtt_password"), ("mqtt_password", "mqtt_username"),
+])
+def test_half_an_mqtt_login_points_at_the_missing_secret(set_key, empty_key):
+    with pytest.raises(ConfigError, match=f"'{empty_key}' is empty: set it to !secret srm_presence_{empty_key}"):
+        parse(with_(**{set_key: "x"}))

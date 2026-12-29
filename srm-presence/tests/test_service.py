@@ -40,10 +40,11 @@ class Clock:
         return self.now
 
 
-def options(probe=True):
+def options(probe=True, mqtt_username="", mqtt_password=""):
     return parse({
         "host": "x", "port": 1, "https": False, "verify_ssl": False, "username": "u", "password": "p",
         "poll_interval": 15, "away_after": 300, "blind_after": 60, "probe": probe, "log_level": "info",
+        "mqtt_host": "broker", "mqtt_port": 1884, "mqtt_username": mqtt_username, "mqtt_password": mqtt_password,
     })
 
 
@@ -359,3 +360,28 @@ def test_fetch_mqtt_returns_data_on_ok():
         assert fetch_mqtt(url, "token") == {"host": "core-mosquitto", "port": 1883}
     finally:
         server.shutdown()
+
+
+def test_mqtt_settings_use_the_options_login_without_asking_the_supervisor(monkeypatch):
+    import threading
+    from srm_presence import service
+
+    monkeypatch.setattr(service, "fetch_mqtt", lambda *a: (_ for _ in ()).throw(AssertionError("asked the Supervisor")))
+    creds = service.mqtt_settings(options(mqtt_username="mu", mqtt_password="mp"), threading.Event())
+    assert creds == {"host": "broker", "port": 1884, "username": "mu", "password": "mp", "ssl": False}
+
+
+def test_mqtt_settings_without_login_retry_the_supervisor_and_stop(monkeypatch, caplog):
+    import threading
+    from srm_presence import service
+
+    server, url = _supervisor(400, {"result": "error", "message": "Service not enabled"})
+    monkeypatch.setenv("SRM_PRESENCE_SUPERVISOR_URL", url)
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "token")
+    stop = threading.Event()
+    stop.set()  # the first wait returns at once
+    try:
+        assert service.mqtt_settings(options(), stop) is None
+    finally:
+        server.shutdown()
+    assert "MQTT service not available (ValueError: HTTP 400: Service not enabled), retrying in 30 s" in caplog.text

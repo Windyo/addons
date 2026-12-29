@@ -246,6 +246,27 @@ def _error_message(err: urllib.error.HTTPError) -> str:
         return raw.decode("utf-8", "replace").strip()[:200]
 
 
+def mqtt_settings(opts: Options, stop: threading.Event) -> dict[str, Any] | None:
+    """The login from the options when set, else the Supervisor's MQTT service (retried). None when asked to stop."""
+    if opts.mqtt_username:
+        log.info("MQTT broker %s:%d, login from the options", opts.mqtt_host, opts.mqtt_port)
+        return {"host": opts.mqtt_host, "port": opts.mqtt_port, "username": opts.mqtt_username,
+                "password": opts.mqtt_password, "ssl": False}
+    supervisor = os.environ.get("SRM_PRESENCE_SUPERVISOR_URL", "http://supervisor")
+    token = os.environ.get("SUPERVISOR_TOKEN", "")
+    if not token:
+        log.warning("SUPERVISOR_TOKEN is not set: the Supervisor will refuse the MQTT service request")
+    while True:
+        try:
+            creds = fetch_mqtt(supervisor, token)
+            log.info("MQTT broker %s:%s, login from the Supervisor's MQTT service", creds["host"], creds["port"])
+            return creds
+        except (OSError, ValueError, KeyError) as err:
+            log.warning("MQTT service not available (%s: %s), retrying in 30 s", type(err).__name__, err)
+            if stop.wait(30):
+                return None
+
+
 def main() -> int:
     options_path = os.environ.get("SRM_PRESENCE_OPTIONS", "/data/options.json")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -264,18 +285,9 @@ def main() -> int:
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
 
-    supervisor = os.environ.get("SRM_PRESENCE_SUPERVISOR_URL", "http://supervisor")
-    token = os.environ.get("SUPERVISOR_TOKEN", "")
-    if not token:
-        log.warning("SUPERVISOR_TOKEN is not set: the Supervisor will refuse the MQTT service request")
-    creds = None
-    while creds is None:
-        try:
-            creds = fetch_mqtt(supervisor, token)
-        except (OSError, ValueError, KeyError) as err:
-            log.warning("MQTT service not available (%s: %s), retrying in 30 s", type(err).__name__, err)
-            if stop.wait(30):
-                return 0
+    creds = mqtt_settings(opts, stop)
+    if creds is None:
+        return 0
     publisher = mqtt_out.Publisher(
         creds["host"], int(creds["port"]), creds.get("username"), creds.get("password"), bool(creds.get("ssl")),
     )

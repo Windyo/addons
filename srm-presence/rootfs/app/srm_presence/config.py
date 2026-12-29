@@ -26,6 +26,10 @@ class Options:
     blind_after: int = 60
     probe: bool = True
     log_level: str = "info"
+    mqtt_host: str = "core-mosquitto"
+    mqtt_port: int = 1883
+    mqtt_username: str = ""
+    mqtt_password: str = ""
 
 
 def _get(raw: dict[str, Any], key: str, kind: type) -> Any:
@@ -65,6 +69,16 @@ def parse(raw: Any) -> Options:
     for key, value in credentials.items():
         if not value:
             raise ConfigError(f"option '{key}' is empty: set it to !secret srm_presence_{key}")
+    mqtt_host = _get(raw, "mqtt_host", str).strip()
+    if not mqtt_host:
+        raise ConfigError("option 'mqtt_host' must not be empty")
+    mqtt = {key: _get(raw, key, str) for key in ("mqtt_username", "mqtt_password")}
+    if bool(mqtt["mqtt_username"]) != bool(mqtt["mqtt_password"]):
+        empty = "mqtt_password" if mqtt["mqtt_username"] else "mqtt_username"
+        raise ConfigError(
+            f"option '{empty}' is empty: set it to !secret srm_presence_{empty}, "
+            "or empty both to use the Supervisor's MQTT service"
+        )
     return Options(
         host=host,
         port=_int_range(raw, "port", 1, 65535),
@@ -77,6 +91,10 @@ def parse(raw: Any) -> Options:
         blind_after=blind,
         probe=_get(raw, "probe", bool),
         log_level=log_level,
+        mqtt_host=mqtt_host,
+        mqtt_port=_int_range(raw, "mqtt_port", 1, 65535),
+        mqtt_username=mqtt["mqtt_username"],
+        mqtt_password=mqtt["mqtt_password"],
     )
 
 

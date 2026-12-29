@@ -16,9 +16,9 @@ host_network: true
 # arping/ping need raw sockets; the Supervisor can drop NET_RAW unless it is requested.
 privileged:
   - NET_RAW
-# Broker address and credentials come from the Supervisor (Mosquitto + MQTT integration).
+# Broker login: mqtt_username/mqtt_password from the options; left empty, the Supervisor's MQTT service.
 services:
-  - mqtt:need
+  - mqtt:want
 options:
   host: ""
   port: 8001
@@ -31,6 +31,10 @@ options:
   blind_after: 60
   probe: true
   log_level: info
+  mqtt_host: core-mosquitto
+  mqtt_port: 1883
+  mqtt_username: ""
+  mqtt_password: ""
 schema:
   host: str
   port: port
@@ -44,3 +48,7 @@ schema:
   blind_after: int(15,600)
   probe: bool
   log_level: list(info|debug)
+  mqtt_host: str
+  mqtt_port: port
+  mqtt_username: password
+  mqtt_password: password
