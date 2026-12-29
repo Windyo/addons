@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- The MQTT service request logs the Supervisor's HTTP status and message (it only said `HTTPError`), and
+  a missing `SUPERVISOR_TOKEN` is logged once at start.
+
 ## 0.2.0
 
 - Every client the router reports online gets a tracker (any MAC type), disabled by default. The `devices` and

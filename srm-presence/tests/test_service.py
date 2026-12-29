@@ -316,3 +316,46 @@ def test_diag_heartbeat_refreshes_after_300_seconds(tmp_path):
     assert _diag_count(beat) == _diag_count(quiet) + 1
     first, last = (json.loads(p)["last_poll"] for p in (beat.values(mqtt_out.DIAG_TOPIC)[1], beat.values(mqtt_out.DIAG_TOPIC)[-1]))
     assert last > first
+
+
+def _supervisor(status, body):
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}"
+
+
+def test_fetch_mqtt_error_names_status_and_supervisor_message():
+    import pytest
+    from srm_presence.service import fetch_mqtt
+
+    server, url = _supervisor(400, {"result": "error", "message": "Service not enabled"})
+    try:
+        with pytest.raises(ValueError, match="HTTP 400: Service not enabled"):
+            fetch_mqtt(url, "token")
+    finally:
+        server.shutdown()
+
+
+def test_fetch_mqtt_returns_data_on_ok():
+    from srm_presence.service import fetch_mqtt
+
+    server, url = _supervisor(200, {"result": "ok", "data": {"host": "core-mosquitto", "port": 1883}})
+    try:
+        assert fetch_mqtt(url, "token") == {"host": "core-mosquitto", "port": 1883}
+    finally:
+        server.shutdown()

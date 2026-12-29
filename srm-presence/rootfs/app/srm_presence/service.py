@@ -5,6 +5,7 @@ import os
 import signal
 import threading
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
@@ -223,11 +224,26 @@ def fetch_mqtt(supervisor_url: str, token: str) -> dict[str, Any]:
     request = urllib.request.Request(
         f"{supervisor_url}/services/mqtt", headers={"Authorization": f"Bearer {token}"}
     )
-    with urllib.request.urlopen(request, timeout=10) as resp:
-        body = json.load(resp)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as resp:
+            body = json.load(resp)
+    except urllib.error.HTTPError as err:
+        # Error bodies are {"result": "error", "message": ...}; only success bodies carry credentials.
+        raise ValueError(f"HTTP {err.code}: {_error_message(err)}") from err
     if body.get("result") != "ok":
-        raise ValueError("supervisor refused")
+        raise ValueError(f"supervisor refused: {body.get('message', '')}")
     return body["data"]
+
+
+def _error_message(err: urllib.error.HTTPError) -> str:
+    try:
+        raw = err.read(500)
+    except OSError:
+        return err.reason or ""
+    try:
+        return str(json.loads(raw).get("message", ""))
+    except (ValueError, AttributeError):
+        return raw.decode("utf-8", "replace").strip()[:200]
 
 
 def main() -> int:
@@ -250,12 +266,14 @@ def main() -> int:
 
     supervisor = os.environ.get("SRM_PRESENCE_SUPERVISOR_URL", "http://supervisor")
     token = os.environ.get("SUPERVISOR_TOKEN", "")
+    if not token:
+        log.warning("SUPERVISOR_TOKEN is not set: the Supervisor will refuse the MQTT service request")
     creds = None
     while creds is None:
         try:
             creds = fetch_mqtt(supervisor, token)
         except (OSError, ValueError, KeyError) as err:
-            log.warning("MQTT service not available (%s), retrying in 30 s", type(err).__name__)
+            log.warning("MQTT service not available (%s: %s), retrying in 30 s", type(err).__name__, err)
             if stop.wait(30):
                 return 0
     publisher = mqtt_out.Publisher(
